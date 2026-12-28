@@ -235,7 +235,7 @@ async function start(){
   const faces=['Caveat','Kalam','PatrickHand'];
   const results=await Promise.allSettled(faces.map(face=>document.fonts.load('45px '+face)));
   if(results.some(r=>r.status==='rejected'))toast('No se pudieron cargar todas las fuentes. Recarga la página.');
-  sample=await Samples.setup({$,slider,toast,demoMode,apply(result){
+  sample=await Samples.setup({$,slider,toast,demoMode,activeFont:()=>options.font,apply(result){
     sample=result;
     change({useCustom:!!sample,...(sample?{font:sample.font}:{})});
   }});

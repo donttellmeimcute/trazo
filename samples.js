@@ -282,11 +282,11 @@ const Samples = (() => {
     }catch{return null}
   }
 
-  async function setup({$,slider,toast,apply,demoMode}) {
+  async function setup({$,slider,toast,apply,demoMode,activeFont}) {
     const dlg=$('samples'),canvas=$('scan'),drop=$('drop'),source=$('photo'),transcript=$('transcript');
     let saved=demoMode?null:await restore(),image=null,angle=0,analysis,scores,selected=[],timer=0,session=0,confirmDelete=false;
     let mode='grid',raw=null,rectified=null,manual=false,marks=[];
-    const baseProfile={font:'PatrickHand',slant:0,width:1,weight:0};
+    const baseProfile=()=>({font:activeFont(),slant:0,width:1,weight:0});
     const pad=WritingPad.create($,count=>{
       if(mode!=='pad')return;
       $('apply').textContent=count ? 'Aplicar letras' : 'Usar mi letra';
@@ -307,7 +307,7 @@ const Samples = (() => {
     function status(){
       $('saved').hidden=!saved;
       const count=Object.keys(saved?.glyphs||{}).length;
-      $('saved').querySelector('span').textContent=count?count+' caracteres guardados':'Estilo guardado';
+      $('saved').querySelector('span').textContent=count===1?'1 carácter guardado':count?count+' caracteres guardados':'Estilo guardado';
       $('apply').disabled=!saved;
       $('apply').textContent='Usar mi letra';
       confirmDelete=false;
@@ -444,7 +444,7 @@ const Samples = (() => {
       slider('threshold','');
       if(mode==='grid'){
         const tile=GridReader.cells(scores,+$('threshold').value);
-        analysis={...tile,profile:baseProfile};
+        analysis={...tile,profile:baseProfile()};
       }else{
         analysis=analyze(scores,canvas.width,canvas.height,+$('threshold').value);
       }
@@ -545,10 +545,10 @@ const Samples = (() => {
         if(g.skip)continue;
         glyphs[g.char]=[...(glyphs[g.char]||[]),g].slice(-6);
       }
-      const profile=mode==='pad' ? baseProfile : analysis.profile;
+      const profile=mode==='pad' ? baseProfile() : analysis.profile;
       saved={...profile,glyphs};
       const count=Object.keys(glyphs).length;
-      let message=selected.length?'Mi letra · '+count+' caracteres disponibles':'Estilo aproximado aplicado';
+      let message=selected.length?'Mi letra · '+(count===1?'1 carácter disponible':count+' caracteres disponibles'):'Estilo aproximado aplicado';
       try{if(!demoMode)persist(saved)}catch{message='Letra aplicada solo durante esta sesión. Almacenamiento lleno o bloqueado.'}
       apply(saved);dlg.close();toast(message);
     };

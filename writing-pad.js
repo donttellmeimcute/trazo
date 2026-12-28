@@ -12,7 +12,7 @@ const WritingPad = (() => {
     function line(points){
       const first=points[0];
       pen.lineCap=pen.lineJoin='round';
-      pen.strokeStyle='#214ab2';pen.lineWidth=9;
+      pen.strokeStyle='#214ab2';pen.lineWidth=13;
       pen.beginPath();pen.moveTo(first.x,first.y);
       if(points.length===1)pen.lineTo(first.x+.1,first.y);
       else for(const point of points.slice(1))pen.lineTo(point.x,point.y);
