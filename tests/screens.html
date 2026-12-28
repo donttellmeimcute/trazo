@@ -12,8 +12,13 @@
   </style>
 </head>
 <body>
-  <section><h2>390 × 844</h2><iframe width="390" height="844" src="../?prueba" title="Teléfono vertical"></iframe></section>
-  <section><h2>320 × 568</h2><iframe width="320" height="568" src="../?prueba" title="Teléfono compacto"></iframe></section>
-  <section><h2>600 × 360</h2><iframe width="600" height="360" src="../?prueba" title="Teléfono horizontal"></iframe></section>
+  <section><h2>390 × 844</h2><iframe width="390" height="844" title="Teléfono vertical"></iframe></section>
+  <section><h2>320 × 568</h2><iframe width="320" height="568" title="Teléfono compacto"></iframe></section>
+  <section><h2>600 × 360</h2><iframe width="600" height="360" title="Teléfono horizontal"></iframe></section>
+  <script>
+    // Share one fresh, isolated copy across all viewport sizes on each run.
+    const source = '../?prueba&run=' + Date.now();
+    for (const frame of document.querySelectorAll('iframe')) frame.src = source;
+  </script>
 </body>
 </html>
