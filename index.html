@@ -41,7 +41,7 @@ Los ocho planetas se dividen en dos grupos:
 • Rocosos: Mercurio, Venus, Tierra y Marte.
 • Gigantes: Júpiter, Saturno, Urano y Neptuno.
 
-La luz del Sol tarda unos ocho minutos en llegar a la Tierra.</textarea>
+La luz del Sol tarda unos ocho minutos en llegar a la Tierra. Al mirar el cielo, vemos el pasado.</textarea>
           <div class="row counts"><span id="stats"></span><button id="expandText" aria-label="Ampliar editor" title="Ampliar editor"><i data-icon="expand"></i></button></div>
         </div>
       </section>
@@ -127,7 +127,15 @@ La luz del Sol tarda unos ocho minutos en llegar a la Tierra.</textarea>
   </dialog>
   <dialog id="samples" aria-labelledby="photoTitle">
     <div class="row heading"><h2 id="photoTitle">Mi letra</h2><button data-close aria-label="Cerrar"><i data-icon="close"></i></button></div>
-    <p class="intro">Usa una foto de tus apuntes o escribe el abecedario en papel blanco. Toma la foto de frente, con buena luz y sin sombras.</p>
+    <p class="intro">Usa una foto de tus apuntes o copia el modelo en papel blanco. Toma la foto de frente, con buena luz y sin sombras.</p>
+    <details id="modelGuide">
+      <summary><i data-icon="file"></i>Ver modelo de escritura<i data-icon="down"></i></summary>
+      <p class="hint">Copia los cuatro renglones sin unir las letras. Sube la foto y pulsa «Modelo completo» para identificar cada trazo.</p>
+      <pre id="modelText">a b c d e f g h i j k l m n ñ o p q r s t u v w x y z
+A B C D E F G H I J K L M N Ñ O P Q R S T U V W X Y Z
+á é í ó ú ü Á É Í Ó Ú Ü
+0 1 2 3 4 5 6 7 8 9</pre>
+    </details>
     <div class="drop" id="drop">
       <i data-icon="image"></i><strong>Sube una foto de tu letra</strong>
       <span>Arrastra una imagen o elige un archivo</span>
@@ -142,7 +150,10 @@ La luz del Sol tarda unos ocho minutos en llegar a la Tierra.</textarea>
       <label class="bold" for="transcript">¿Qué dice la foto?</label>
       <p class="hint">Copia el texto con los mismos saltos de línea para extraer tus letras. Si lo dejas vacío se imitará solo el estilo.</p>
       <textarea id="transcript" spellcheck="false" placeholder="Una línea por cada renglón de la foto…" maxlength="3000"></textarea>
-      <button class="link" id="alphabet">Usar el abecedario en minúsculas con ñ</button>
+      <div class="actions presets">
+        <button class="link" id="useModel">Modelo completo</button>
+        <button class="link" id="alphabet">Solo minúsculas con ñ</button>
+      </div>
       <div id="review" hidden>
         <p id="reviewText"></p><div id="glyphs"></div>
       </div>

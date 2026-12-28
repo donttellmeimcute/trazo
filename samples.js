@@ -48,6 +48,40 @@ const Samples = (() => {
     }
     return scores;
   }
+  // Find a small rotation that concentrates ink into horizontal rows. Use a
+  // sparse projection so that large phone photos stay inexpensive to align.
+  function deskew(canvas,scores) {
+    const w=canvas.width,h=canvas.height,xs=[],ys=[];
+    const stride=Math.max(1,Math.ceil(Math.sqrt(w*h/240000)));
+    for(let y=1;y<h;y+=stride)for(let x=1;x<w;x+=stride){
+      if(scores[y*w+x]>57){xs.push(x-w/2);ys.push(y)}
+    }
+    if(xs.length<140 || xs.length>105000 || w<120)return {canvas,scores,angle:0};
+    const profile=new Uint32Array(h+w+3);
+    function score(slope){
+      profile.fill(0);
+      let total=0;
+      for(let i=0;i<xs.length;i++){
+        const at=Math.round((ys[i]+w/2-slope*xs[i])/(2*stride));
+        total+=2*profile[at]++ + 1;
+      }
+      return total;
+    }
+    const initial=score(0);
+    let best=initial,slope=0;
+    for(let i=-56;i<=56;i++){
+      const candidate=i*.0025;
+      const value=score(candidate);
+      if(value>best){slope=candidate;best=value}
+    }
+    if(best<initial*1.08 || Math.abs(slope)<.006)return {canvas,scores,angle:0};
+    const angle=-Math.atan(slope);
+    const c=surface(Math.ceil(w+h*Math.abs(slope)),Math.ceil(h+w*Math.abs(slope)));
+    const ctx=c.getContext('2d',{willReadFrequently:true});
+    ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);
+    ctx.translate(c.width/2,c.height/2);ctx.rotate(angle);ctx.drawImage(canvas,-w/2,-h/2);
+    return {canvas:c,scores:contrast(c),angle};
+  }
   function spans(values, min, gap) {
     const result=[];
     for(let i=0;i<values.length;i++){
@@ -221,9 +255,10 @@ const Samples = (() => {
     }catch{return null}
   }
 
-  async function setup({$,slider,toast,apply}) {
+  async function setup({$,slider,toast,apply,demoMode}) {
     const dlg=$('samples'),canvas=$('scan'),drop=$('drop'),source=$('photo'),transcript=$('transcript');
-    let saved=await restore(),image=null,angle=0,analysis,scores,selected=[],timer=0,session=0,confirmDelete=false;
+    let saved=demoMode?null:await restore(),image=null,angle=0,analysis,scores,selected=[],timer=0,session=0,confirmDelete=false;
+    const template=$('modelText').textContent.replace(/ /g,'').trim();
     const report=msg=>$('photoError').textContent=msg;
     function status(){
       $('saved').hidden=!saved;
@@ -238,7 +273,7 @@ const Samples = (() => {
       clearTimeout(timer);session++;
       image=null;analysis=null;scores=null;selected=[];
       canvas.width=canvas.height=0;
-      transcript.value='';source.value='';$('glyphs').replaceChildren();
+      transcript.value='';source.value='';$('glyphs').replaceChildren();$('modelGuide').open=false;
       $('photoEditor').hidden=true;drop.hidden=false;
       $('threshold').value=47;report('');status();
     }
@@ -272,9 +307,11 @@ const Samples = (() => {
       }finally{URL.revokeObjectURL(url);source.value=''}
     }
     function processImage(){
+      clearTimeout(timer);
       const raw=prepare(image,angle);
-      canvas.width=raw.width;canvas.height=raw.height;
-      scores=contrast(raw);raw.width=0;
+      const aligned=deskew(raw,contrast(raw));
+      canvas.width=aligned.canvas.width;canvas.height=aligned.canvas.height;
+      scores=aligned.scores;raw.width=0;aligned.canvas.width=0;
       rescan();
     }
     function rescan(){
@@ -284,7 +321,8 @@ const Samples = (() => {
     }
     $('threshold').oninput=()=>{slider('threshold','');delay(rescan)};
     $('rotate').onclick=()=>{angle=(angle+90)%360;processImage()};
-    $('alphabet').onclick=()=>{transcript.value='abcdefghijklmnñopqrstuvwxyz';review()};
+    $('alphabet').onclick=()=>{transcript.value=template.split('\n')[0];review()};
+    $('useModel').onclick=()=>{transcript.value=template;review()};
     function delay(callback){
       $('apply').disabled=true;
       clearTimeout(timer);timer=setTimeout(callback,190);
@@ -313,7 +351,7 @@ const Samples = (() => {
       $('apply').textContent=saved?'Añadir muestras':'Aplicar letras';
     }
     function review(){
-      report('');selected=[];$('glyphs').replaceChildren();
+      clearTimeout(timer);report('');selected=[];$('glyphs').replaceChildren();
       const {lines,pixels}=analysis;
       $('detected').textContent=lines.length===1?'1 renglón detectado':lines.length+' renglones detectados';
       $('review').hidden=true;$('apply').disabled=true;
@@ -343,7 +381,7 @@ const Samples = (() => {
     }
     $('forget').onclick=()=>{
       if(!confirmDelete){confirmDelete=true;$('forget').textContent='Confirmar borrado';return}
-      try{localStorage.removeItem(storageKey)}catch{report('No se pudo borrar el almacenamiento local.');return}
+      try{if(!demoMode)localStorage.removeItem(storageKey)}catch{report('No se pudo borrar el almacenamiento local.');return}
       saved=null;apply(null);status();
       if(analysis)review();
     };
@@ -357,10 +395,10 @@ const Samples = (() => {
       saved={...analysis.profile,glyphs};
       const count=Object.keys(glyphs).length;
       let message=selected.length?'Mi letra · '+count+' caracteres disponibles':'Estilo aproximado aplicado';
-      try{persist(saved)}catch{message='Letra aplicada solo durante esta sesión. Almacenamiento lleno o bloqueado.'}
+      try{if(!demoMode)persist(saved)}catch{message='Letra aplicada solo durante esta sesión. Almacenamiento lleno o bloqueado.'}
       apply(saved);dlg.close();toast(message);
     };
     return saved;
   }
-  return {setup,contrast,analyze,extract};
+  return {setup,contrast,deskew,analyze,extract};
 })();

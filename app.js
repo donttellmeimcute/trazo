@@ -35,9 +35,11 @@ const defaultOptions = {
 };
 let options = {...defaultOptions}, model, sample=null, current=0, zoom=100, initialized=false;
 let timer, undo, saveTimer, redraw;
+const demoMode=new URLSearchParams(location.search).has('prueba');
 const storeName='trazo:documento:1';
-try { Object.assign(options,JSON.parse(localStorage.getItem(storeName)||'{}')); }catch{}
+if(!demoMode)try { Object.assign(options,JSON.parse(localStorage.getItem(storeName)||'{}')); }catch{}
 function save() {
+  if(demoMode)return;
   try {localStorage.setItem(storeName,JSON.stringify(options))}catch{}
 }
 window.addEventListener('pagehide',save);
@@ -233,7 +235,7 @@ async function start(){
   const faces=['Caveat','Kalam','PatrickHand'];
   const results=await Promise.allSettled(faces.map(face=>document.fonts.load('45px '+face)));
   if(results.some(r=>r.status==='rejected'))toast('No se pudieron cargar todas las fuentes. Recarga la página.');
-  sample=await Samples.setup({$,slider,toast,apply(result){
+  sample=await Samples.setup({$,slider,toast,demoMode,apply(result){
     sample=result;
     change({useCustom:!!sample,...(sample?{font:sample.font}:{})});
   }});

@@ -13,7 +13,9 @@ Convierte un texto en apuntes manuscritos, ajusta la tinta y el papel y descarga
 
 ## Cómo usar una foto
 
-Para empezar, escribe estas letras de molde en un solo renglón y dejando un pequeño espacio entre ellas.
+En «Mi letra», abre **Ver modelo de escritura**. Copia sus cuatro renglones en papel, sube una foto y selecciona **Modelo completo**. El editor corrige inclinaciones leves antes de separar los caracteres.
+
+Si solo quieres probar las minúsculas, escribe estas letras de molde en un renglón dejando un pequeño espacio entre ellas.
 
     a b c d e f g h i j k l m n ñ o p q r s t u v w x y z
 
@@ -39,3 +41,14 @@ No hay dependencias de ejecución ni pasos de compilación. Desde la raíz del r
 - `samples.js` procesa las imágenes y crea el repertorio de letras.
 - `paper.js` distribuye los renglones, dibuja el lienzo y genera el PDF.
 - `fonts/` contiene subconjuntos latinos de Caveat, Patrick Hand, Kalam y DM Sans, junto con sus licencias SIL Open Font License 1.1.
+
+## Pruebas
+
+Para probar la paginación, los recortes, la corrección de inclinación y el PDF multipágina con Node.js 20 o posterior, ejecuta desde la raíz del repositorio lo siguiente.
+
+```sh
+npm install --no-save --package-lock=false @napi-rs/canvas@0.1.100 pdf-lib@1.17.1
+node --test tests/editor.test.cjs
+```
+
+Con el servidor local activo, abre [las pruebas de pantalla](http://localhost:8000/tests/screens.html) para inspeccionar las vistas móviles. Las vistas de prueba ignoran el borrador y las muestras guardadas.

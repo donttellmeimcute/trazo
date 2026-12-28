@@ -144,7 +144,10 @@ dialog li::marker,dialog strong,.bold{font-weight:700;color:var(--type)}
 #detected{margin:6px 0 16px;color:#485376;font-size:13px}
 .hint{margin:4px 0 9px}
 #transcript{min-height:88px;font-size:16px;padding:8px 12px;border-radius:9px;border:1px solid var(--br)}
-#alphabet{font-weight:400;font-size:13px}
+#modelGuide summary{color:var(--blue);margin:12px 0}
+#modelText{font:clamp(11px,2.8vw,14px)/1.95 DM,sans-serif;letter-spacing:-.15px;background:#f5f7fc;border-radius:9px;padding:9px;overflow:auto;margin:9px 0}
+.presets{flex-wrap:wrap;gap:0 14px;margin:5px 0}
+.presets .link{font-size:13px}
 #photoError{color:#b82f43}
 #glyphs{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}
 #glyphs button{flex-direction:column;gap:0;background:#f6f8fc;min-width:35px;padding:3px;font-size:12px}
