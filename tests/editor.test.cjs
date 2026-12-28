@@ -90,6 +90,23 @@ test('Endereza y separa los cuatro renglones del modelo inclinado',()=>{
   if(process.env.TRAZO_TEST_OUTPUT)fs.writeFileSync(path.join(process.env.TRAZO_TEST_OUTPUT,'modelo.png'),canvas.toBuffer('image/png'));
 });
 
+test('Los espacios entre palabras no se confunden con letras estrechas',()=>{
+  const lines=['Los apuntes de hoy','Me gusta mirar las estrellas.','México, tierra de volcanes','El sistema solar'];
+  for(const font of ['Caveat','Kalam','PatrickHand']){
+    const canvas=createCanvas(1250,470),ctx=canvas.getContext('2d');
+    ctx.fillStyle='#f9f8f4';ctx.fillRect(0,0,1250,470);
+    ctx.strokeStyle='#c4cfef';ctx.lineWidth=2;ctx.beginPath();
+    for(let i=0;i<6;i++){ctx.moveTo(0,70+96*i);ctx.lineTo(1250,70+96*i)}
+    ctx.stroke();ctx.fillStyle='#2954ae';ctx.font='56px '+font;
+    lines.forEach((line,i)=>ctx.fillText(line,80,68+i*96));
+    const out=Samples.deskew(canvas,Samples.contrast(canvas));
+    const scanned=Samples.analyze(out.scores,out.canvas.width,out.canvas.height,47);
+    assert.equal(scanned.lines.length,lines.length);
+    const extracted=Samples.extract(scanned,lines);
+    assert.equal(extracted.map(g=>g.char).join(''),lines.join('').replace(/ /g,''));
+  }
+});
+
 test('PDF con doce páginas y referencias válidas',async()=>{
   const model=Paper.layout({...options,text:'Apuntes\n'+'Un renglón de prueba.\n'.repeat(270),numbered:true});
   assert.equal(model.pages.length,12);

@@ -162,6 +162,23 @@ const Samples = (() => {
     const chars=Array.from(label.normalize('NFC')).filter(c=>!(/\s/.test(c)));
     if(!chars.length || chars.length>right-left)return [];
     if(chars.length===runs.length) return chars.map((char,i)=>({char,l:runs[i][0],r:runs[i][1]}));
+    // Anchor words to the broadest gaps before resolving touching characters.
+    // Otherwise a wide gap can be mistaken for a narrow letter.
+    const words=label.trim().split(/\s+/);
+    if(words.length>1 && runs.length>=words.length){
+      const spaces=runs.slice(1).map(([start],i)=>({index:i+1,width:start-runs[i][1]}));
+      const breaks=spaces.sort((a,b)=>b.width-a.width).slice(0,words.length-1);
+      const boundaries=[0,...breaks.map(g=>g.index).sort((a,b)=>a-b),runs.length];
+      const groups=words.map((word,i)=>{
+        const parts=runs.slice(boundaries[i],boundaries[i+1]);
+        return {...line,runs:parts,left:parts[0][0],right:parts.at(-1)[1]};
+      });
+      const typical=(right-left)/chars.length;
+      if(breaks.at(-1).width>height*.08 && groups.every((g,i)=>{
+        const avg=(g.right-g.left)/Array.from(words[i]).length;
+        return avg>typical*.22 && avg<typical*2.3;
+      }))return groups.flatMap((g,i)=>splitLine(g,words[i]));
+    }
     const gaps=Array.from(label.trim().normalize('NFC').replace(/\s+/g,' ')).reduce((list,c)=>{
       if(c===' ')list[list.length-1]=true;
       else list.push(false);
@@ -169,6 +186,8 @@ const Samples = (() => {
     },[]);
     const ratios=chars.map((c,i)=>(/[ilíI!¡.,:;'|]/u.test(c)?.46:/[mMwW]/.test(c)?1.42:1)+(gaps[i]?.65:0)+(gaps[i-1]?.65:0));
     const unit=(right-left)/ratios.reduce((a,b)=>a+b,0);
+    const ink=new Uint32Array(cols.length+1);
+    for(let i=left;i<right;i++)ink[i+1]=ink[i]+cols[i];
     let last=[{at:left,cost:0}],expected=left;
     for(let i=0;i<chars.length;i++){
       const aim=unit*ratios[i];
@@ -179,11 +198,12 @@ const Samples = (() => {
       const high=final?right:Math.min(right-(chars.length-i-1),Math.ceil(expected+span));
       const next=[];
       for(let at=low;at<=high;at++){
-        const cut=final?0:Math.min(cols[at-1],cols[at])*35/height + (cols[at-1]+cols[at])*.5/height;
+        const cut=final?0:Math.min(cols[at-1],cols[at])*9/height + (cols[at-1]+cols[at])*.5/height;
         let best=Infinity,prev;
         for(const node of last){
-          if(node.at>=at)continue;
-          const cost=node.cost+Math.pow((at-node.at-aim)/unit,2);
+          if(node.at>=at || ink[at]===ink[node.at])continue;
+          const widthCost=(at-node.at-aim)/unit;
+          const cost=node.cost+4*widthCost*widthCost;
           if(cost<best){best=cost;prev=node}
         }
         if(prev)next.push({at,prev,cost:best+cut});
@@ -259,6 +279,16 @@ const Samples = (() => {
     const dlg=$('samples'),canvas=$('scan'),drop=$('drop'),source=$('photo'),transcript=$('transcript');
     let saved=demoMode?null:await restore(),image=null,angle=0,analysis,scores,selected=[],timer=0,session=0,confirmDelete=false;
     const template=$('modelText').textContent.replace(/ /g,'').trim();
+    const guide=template.split('\n').map(line=>{
+      const row=document.createElement('span');
+      for(const char of line){
+        const cell=document.createElement('span');
+        cell.textContent=char;
+        row.append(cell);
+      }
+      return row;
+    });
+    $('modelText').replaceChildren(...guide);
     const report=msg=>$('photoError').textContent=msg;
     function status(){
       $('saved').hidden=!saved;
