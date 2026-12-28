@@ -1,0 +1,366 @@
+'use strict';
+
+// Separate ink from the local paper tone, then find rows by horizontal projection.
+// All pixel processing is local. A transcript, when present, labels the cutouts.
+const Samples = (() => {
+  const storageKey = 'trazo:letra:1';
+  const clamp = (v,a,b) => Math.max(a, Math.min(b,v));
+  const median = values => values.sort((a,b)=>a-b)[Math.floor(values.length/2)] || 0;
+  function surface(width,height) {
+    const canvas=document.createElement('canvas');
+    canvas.width=width; canvas.height=height;
+    return canvas;
+  }
+  function prepare(image, angle) {
+    const rotate = angle % 180 !== 0 && Number.isInteger(angle/90);
+    const ratio=Math.min(1,1900/Math.max(image.width,image.height));
+    const w=Math.round(image.width*ratio), h=Math.round(image.height*ratio);
+    const c=surface(rotate?h:w,rotate?w:h);
+    const ctx=c.getContext('2d',{willReadFrequently:true});
+    ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);
+    ctx.translate(c.width/2,c.height/2);ctx.rotate(angle*Math.PI/180);
+    ctx.drawImage(image,-w/2,-h/2,w,h);
+    return c;
+  }
+  function contrast(canvas) {
+    const w=canvas.width,h=canvas.height;
+    const {data}=canvas.getContext('2d').getImageData(0,0,w,h);
+    const gray=new Uint8Array(w*h),integral=new Uint32Array((w+1)*(h+1));
+    for(let y=0;y<h;y++){
+      let sum=0;
+      for(let x=0;x<w;x++){
+        const k=y*w+x,p=k*4;
+        gray[k]=(data[p]*3+data[p+1]*5+data[p+2]*2)/10;
+        sum+=gray[k];
+        integral[(y+1)*(w+1)+x+1]=sum+integral[y*(w+1)+x+1];
+      }
+    }
+    const scores=new Uint8Array(w*h);
+    const r=clamp(Math.round(w*.025),12,50);
+    for(let y=0;y<h;y++){
+      const y1=Math.max(0,y-r),y2=Math.min(h,y+r+1);
+      for(let x=0;x<w;x++){
+        const x1=Math.max(0,x-r),x2=Math.min(w,x+r+1);
+        const total=integral[y2*(w+1)+x2]-integral[y2*(w+1)+x1]-integral[y1*(w+1)+x2]+integral[y1*(w+1)+x1];
+        const mean=total/((x2-x1)*(y2-y1));
+        scores[y*w+x]=Math.max(0, (mean-gray[y*w+x])*255/Math.max(100,mean));
+      }
+    }
+    return scores;
+  }
+  function spans(values, min, gap) {
+    const result=[];
+    for(let i=0;i<values.length;i++){
+      if(values[i]<min)continue;
+      const prev=result.at(-1);
+      if(prev && i-prev[1]<=gap)prev[1]=i+1;
+      else result.push([i,i+1]);
+    }
+    return result;
+  }
+  function analyze(scores,w,h,threshold) {
+    const mask=new Uint8ClampedArray(w*h),rows=new Uint16Array(h);
+    for(let i=0;i<scores.length;i++) mask[i]=clamp((scores[i]-threshold)*8+90,0,255);
+    // Suppress long straight rules without erasing intersections with handwriting.
+    function unrule(index,len,stride,across,edge) {
+      let start=0;
+      for(let k=0;k<=len;k++){
+        if(k!==len && mask[index+stride*k]>90)continue;
+        if(k-start>len*.48){
+          for(let j=start;j<k;j++){
+            const p=index+j*stride;
+            if(edge || !(mask[p-across] && mask[p+across]))mask[p]=0;
+          }
+        }
+        start=k+1;
+      }
+    }
+    for(let y=0;y<h;y++)unrule(y*w,w,1,w*4,y<4 || y>=h-4);
+    for(let x=0;x<w;x++)unrule(x,h,w,4,x<4 || x>=w-4);
+    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+      const i=y*w+x;
+      if(!mask[i])continue;
+      if(!mask[i-1]&&!mask[i+1]&&!mask[i-w]&&!mask[i+w])mask[i]=0;
+      if(mask[i]>90)rows[y]++;
+    }
+    const bands=spans(rows,Math.max(2,Math.floor(w/330)),Math.max(2,Math.round(w/250)));
+    const maxH=Math.max(0,...bands.map(b=>b[1]-b[0]));
+    const lines=[];
+    let pixels=0,segments=0,edgeSum=0,edgeN=0;
+    const widths=[];
+    for(const [y1,y2] of bands){
+      const height=y2-y1;
+      if(height<Math.max(5,maxH*.21))continue;
+      const cols=new Uint16Array(w);
+      for(let y=y1;y<y2;y++)for(let x=0;x<w;x++){
+        const i=y*w+x;
+        if(mask[i]<90)continue;
+        pixels++;cols[x]++;
+        if(x>0 && x<w-1 && y<h-1 && y>0){
+          const dx=mask[i+1]-mask[i-1],dy=mask[i+w]-mask[i-w];
+          edgeSum+=dx*dy;edgeN+=dx*dx;
+        }
+      }
+      const runs=spans(cols,1,0).filter(([a,b])=>b-a>1 || cols[a]>height*.13);
+      if(!runs.length)continue;
+      for(const [l,r] of runs){
+        if(r-l>height*.15 && r-l<height*1.3)widths.push((r-l)/height);
+        segments++;
+      }
+      const left=runs[0][0], right=runs.at(-1)[1];
+      if(right-left<3)continue;
+      lines.push({y1,y2,left,right,height,cols,runs});
+    }
+    const slant=clamp(edgeSum/Math.max(1,edgeN)*1.9,-.3,.48);
+    const aspect=median(widths)||.49;
+    const typical=median(lines.map(l=>l.height))||1;
+    const density=pixels/Math.max(1,segments*typical*typical);
+    const font=slant>.16?'Caveat':(aspect<.49?'PatrickHand':'Kalam');
+    const profile={font, slant:slant-({Caveat:.28,PatrickHand:0,Kalam:.17}[font]),
+      width:clamp(aspect/.5,.76,1.21), weight:clamp((density-.105)*.14,0,.025)};
+    return {mask,lines,profile,w,h,pixels};
+  }
+
+  // Constrain possible boundaries to an interval around the expected character
+  // width. A dynamic program favors whitespace and avoids cutting through ink.
+  function splitLine(line,label) {
+    const {cols,left,right,height,runs}=line;
+    const chars=Array.from(label.normalize('NFC')).filter(c=>!(/\s/.test(c)));
+    if(!chars.length || chars.length>right-left)return [];
+    if(chars.length===runs.length) return chars.map((char,i)=>({char,l:runs[i][0],r:runs[i][1]}));
+    const gaps=Array.from(label.trim().normalize('NFC').replace(/\s+/g,' ')).reduce((list,c)=>{
+      if(c===' ')list[list.length-1]=true;
+      else list.push(false);
+      return list;
+    },[]);
+    const ratios=chars.map((c,i)=>(/[ilíI!¡.,:;'|]/u.test(c)?.46:/[mMwW]/.test(c)?1.42:1)+(gaps[i]?.65:0)+(gaps[i-1]?.65:0));
+    const unit=(right-left)/ratios.reduce((a,b)=>a+b,0);
+    let last=[{at:left,cost:0}],expected=left;
+    for(let i=0;i<chars.length;i++){
+      const aim=unit*ratios[i];
+      expected+=aim;
+      const span=Math.min(110,Math.ceil(unit*2.8));
+      const final=i===chars.length-1;
+      const low=final?right:Math.max(left+i+1,Math.floor(expected-span));
+      const high=final?right:Math.min(right-(chars.length-i-1),Math.ceil(expected+span));
+      const next=[];
+      for(let at=low;at<=high;at++){
+        const cut=final?0:Math.min(cols[at-1],cols[at])*35/height + (cols[at-1]+cols[at])*.5/height;
+        let best=Infinity,prev;
+        for(const node of last){
+          if(node.at>=at)continue;
+          const cost=node.cost+Math.pow((at-node.at-aim)/unit,2);
+          if(cost<best){best=cost;prev=node}
+        }
+        if(prev)next.push({at,prev,cost:best+cut});
+      }
+      last=next;
+    }
+    let node=last[0];
+    const parts=[];
+    for(let i=chars.length-1;i>=0 && node;i--){
+      parts.unshift({char:chars[i],l:node.prev.at,r:node.at});node=node.prev;
+    }
+    return parts;
+  }
+
+  function extract(analysis,labels) {
+    const {mask,w,lines}=analysis;
+    const glyphs=[];
+    for(const [i,line] of lines.entries()){
+      for(const {l,r,char} of splitLine(line,labels[i])){
+        let x1=r,x2=l,top=line.y2,bottom=line.y1;
+        for(let y=line.y1;y<line.y2;y++)for(let x=l;x<r;x++){
+          if(mask[y*w+x]<90)continue;
+          x1=Math.min(x1,x);x2=Math.max(x2,x+1);top=Math.min(top,y);bottom=Math.max(bottom,y+1);
+        }
+        const width=x2-x1,height=bottom-top;
+        if(width<1 || height<1) continue;
+        const original=surface(width,height),ctx=original.getContext('2d');
+        const pixels=ctx.createImageData(width,height);
+        for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+          pixels.data[4*(y*width+x)+3]=mask[(y+top)*w+x+x1];
+        }
+        ctx.putImageData(pixels,0,0);
+        const scale=Math.min(1,112/Math.max(width,height));
+        const canvas=surface(Math.max(1,Math.round(width*scale)),Math.max(1,Math.round(height*scale)));
+        canvas.getContext('2d').drawImage(original,0,0,canvas.width,canvas.height);
+        original.width=0;
+        const below=/[gjpqy,;]/.test(char)?.22:0;
+        const above=/[.,]/.test(char)?.12:/[-–—]/.test(char)?.29:/[a-z]/.test(char)&&!/[bdfhijklt]/.test(char)?.435:.69;
+        const extent=/[-–—]/.test(char)?.065:above+below;
+        const maxWidth=/[mwMW]/.test(char)?.98:.79;
+        glyphs.push({char,above,height:extent,width:clamp(extent*width/height,.08,maxWidth),canvas,x1,x2,top,bottom});
+        if(glyphs.length>=500)return glyphs;
+      }
+    }
+    return glyphs;
+  }
+
+  function persist(profile) {
+    const glyphs={};
+    for(const [char,values] of Object.entries(profile.glyphs)){
+      glyphs[char]=values.map(({width,height,above,canvas})=>({width,height,above,url:canvas.toDataURL()}));
+    }
+    localStorage.setItem(storageKey,JSON.stringify({...profile,glyphs}));
+  }
+
+  async function restore() {
+    try{
+      const profile=JSON.parse(localStorage.getItem(storageKey));
+      if(!profile)return null;
+      for(const values of Object.values(profile.glyphs))for(const glyph of values){
+        if(!glyph.url.startsWith('data:image/png;base64,'))return null;
+        const image=new Image(); image.src=glyph.url;
+        await image.decode();
+        glyph.canvas=surface(image.width,image.height);
+        glyph.canvas.getContext('2d').drawImage(image,0,0);
+        delete glyph.url;
+      }
+      return profile;
+    }catch{return null}
+  }
+
+  async function setup({$,slider,toast,apply}) {
+    const dlg=$('samples'),canvas=$('scan'),drop=$('drop'),source=$('photo'),transcript=$('transcript');
+    let saved=await restore(),image=null,angle=0,analysis,scores,selected=[],timer=0,session=0,confirmDelete=false;
+    const report=msg=>$('photoError').textContent=msg;
+    function status(){
+      $('saved').hidden=!saved;
+      const count=Object.keys(saved?.glyphs||{}).length;
+      $('saved').querySelector('span').textContent=count?count+' caracteres guardados':'Estilo guardado';
+      $('apply').disabled=!saved;
+      $('apply').textContent='Usar mi letra';
+      confirmDelete=false;
+      $('forget').textContent='Borrar muestras';
+    }
+    function clean(){
+      clearTimeout(timer);session++;
+      image=null;analysis=null;scores=null;selected=[];
+      canvas.width=canvas.height=0;
+      transcript.value='';source.value='';$('glyphs').replaceChildren();
+      $('photoEditor').hidden=true;drop.hidden=false;
+      $('threshold').value=47;report('');status();
+    }
+    $('custom').onclick=()=>{clean();dlg.showModal()};
+    dlg.onclose=clean;
+    $('choose').onclick=$('replace').onclick=()=>source.click();
+    source.onchange=()=>load(source.files[0]);
+    drop.ondragover=e=>{e.preventDefault();drop.classList.add('hover')};
+    drop.ondragleave=()=>drop.classList.remove('hover');
+    drop.ondrop=e=>{e.preventDefault();drop.classList.remove('hover');load(e.dataTransfer.files[0])};
+    dlg.onpaste=e=>{
+      const file=e.clipboardData.files[0];
+      if(file?.type.startsWith('image/')){e.preventDefault();load(file)}
+    };
+    async function load(file){
+      if(!file)return;
+      const id=++session;
+      if(!/^image\/(jpeg|png|webp|avif|heic|heif|bmp)$/i.test(file.type)){
+        report('Elige una foto en JPG, PNG o WebP.');return;
+      }
+      const url=URL.createObjectURL(file);
+      try{
+        const photo=new Image();photo.src=url;await photo.decode();
+        if(id!==session)return;
+        if(photo.width<16 || photo.height<16)throw Error();
+        image=photo;angle=0;transcript.value='';
+        $('photoEditor').hidden=false;drop.hidden=true;
+        processImage();
+      }catch(e){
+        if(id===session){clean();report('No se pudo leer la imagen. Prueba con un JPG o PNG más grande.')}
+      }finally{URL.revokeObjectURL(url);source.value=''}
+    }
+    function processImage(){
+      const raw=prepare(image,angle);
+      canvas.width=raw.width;canvas.height=raw.height;
+      scores=contrast(raw);raw.width=0;
+      rescan();
+    }
+    function rescan(){
+      slider('threshold','');
+      analysis=analyze(scores,canvas.width,canvas.height,+$('threshold').value);
+      review();
+    }
+    $('threshold').oninput=()=>{slider('threshold','');delay(rescan)};
+    $('rotate').onclick=()=>{angle=(angle+90)%360;processImage()};
+    $('alphabet').onclick=()=>{transcript.value='abcdefghijklmnñopqrstuvwxyz';review()};
+    function delay(callback){
+      $('apply').disabled=true;
+      clearTimeout(timer);timer=setTimeout(callback,190);
+    }
+    transcript.oninput=()=>delay(review);
+    function paint(){
+      const {mask,w,h,lines}=analysis;
+      const ctx=canvas.getContext('2d'),view=ctx.createImageData(w,h);
+      for(let i=0;i<mask.length;i++){
+        const p=i*4;
+        view.data[p]=255-mask[i]*.89;view.data[p+1]=255-mask[i]*.78;
+        view.data[p+2]=255-mask[i]*.57;view.data[p+3]=255;
+      }
+      ctx.putImageData(view,0,0);
+      ctx.lineWidth=Math.max(1,w/600);ctx.strokeStyle='#398a6ca9';ctx.fillStyle='#398a6c0d';
+      if(selected.length){
+        for(const g of selected)if(!g.skip)ctx.strokeRect(g.x1-1,g.top-1,g.x2-g.x1+2,g.bottom-g.top+2);
+      }else for(const line of lines){
+        ctx.fillRect(0,line.y1,w,line.height);ctx.strokeRect(0,line.y1,w,line.height);
+      }
+    }
+    function refreshCount(){
+      const n=selected.filter(s=>!s.skip).length;
+      $('reviewText').textContent=n+' muestras seleccionadas. Toca las que quieras descartar. Se guardan hasta seis por carácter.';
+      $('apply').disabled=n===0;
+      $('apply').textContent=saved?'Añadir muestras':'Aplicar letras';
+    }
+    function review(){
+      report('');selected=[];$('glyphs').replaceChildren();
+      const {lines,pixels}=analysis;
+      $('detected').textContent=lines.length===1?'1 renglón detectado':lines.length+' renglones detectados';
+      $('review').hidden=true;$('apply').disabled=true;
+      const labels=transcript.value.split('\n').map(t=>t.trim()).filter(Boolean);
+      if(!lines.length||pixels<40)report('No se distinguen trazos. Baja el contraste o recorta la foto para dejar solo el texto.');
+      else if(!labels.length){
+        $('apply').textContent='Usar estilo aproximado';$('apply').disabled=false;
+      }else if(labels.length!==lines.length) report('Hay '+labels.length+' líneas de texto y '+lines.length+' en la foto. Ajusta los saltos de línea, el contraste o el recorte.');
+      else if(labels.join('').replace(/\s/g,'').length>500)report('Usa una muestra de hasta 500 caracteres por foto.');
+      else{
+        selected=extract(analysis,labels);
+        $('review').hidden=false;
+        if(!selected.length)report('No se encontraron letras separadas. Prueba una foto más nítida.');
+        for(const g of selected){
+          const button=document.createElement('button'),thumb=surface(68,76);
+          const k=Math.min(58/g.canvas.width,64/g.canvas.height);
+          const w=g.canvas.width*k,h=g.canvas.height*k;
+          thumb.getContext('2d').drawImage(g.canvas,(68-w)/2,(76-h)/2,w,h);
+          button.append(thumb,document.createTextNode(g.char));
+          button.setAttribute('aria-pressed','true');button.title='Incluir '+g.char;
+          button.onclick=()=>{g.skip=!g.skip;button.setAttribute('aria-pressed',String(!g.skip));refreshCount();paint()};
+          $('glyphs').append(button);
+        }
+        refreshCount();
+      }
+      paint();
+    }
+    $('forget').onclick=()=>{
+      if(!confirmDelete){confirmDelete=true;$('forget').textContent='Confirmar borrado';return}
+      try{localStorage.removeItem(storageKey)}catch{report('No se pudo borrar el almacenamiento local.');return}
+      saved=null;apply(null);status();
+      if(analysis)review();
+    };
+    $('apply').onclick=()=>{
+      if(!image){if(saved)apply(saved);dlg.close();return}
+      const glyphs={...(saved?.glyphs||{})};
+      for(const g of selected){
+        if(g.skip)continue;
+        glyphs[g.char]=[...(glyphs[g.char]||[]),g].slice(-6);
+      }
+      saved={...analysis.profile,glyphs};
+      const count=Object.keys(glyphs).length;
+      let message=selected.length?'Mi letra · '+count+' caracteres disponibles':'Estilo aproximado aplicado';
+      try{persist(saved)}catch{message='Letra aplicada solo durante esta sesión. Almacenamiento lleno o bloqueado.'}
+      apply(saved);dlg.close();toast(message);
+    };
+    return saved;
+  }
+  return {setup,contrast,analyze,extract};
+})();

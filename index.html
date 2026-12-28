@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Pasa texto a letra manuscrita, añade muestras de tus apuntes y descarga tu cuaderno en PDF. Todo se procesa en tu navegador.">
+  <title>Trazo · De texto a manuscrito</title>
+  <link rel="icon" href="trazo.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="paper.js"></script>
+  <script defer src="samples.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1><img src="trazo.svg" width="48" height="44" alt="">Trazo</h1>
+    <div class="actions">
+      <button id="help" aria-label="Cómo funciona" title="Cómo funciona"><i data-icon="help"></i><span>Cómo funciona</span></button>
+      <button class="primary" id="export"><i data-icon="download"></i><span>Descargar PDF</span></button>
+    </div>
+  </header>
+  <main>
+    <aside id="editor" aria-label="Editor">
+      <section>
+        <div class="row heading">
+          <h2><label for="text">Tu texto</label></h2>
+          <div class="actions small">
+            <button class="link" id="paste"><i data-icon="paste"></i>Pegar</button>
+            <span class="sep"></span>
+            <button title="Borrar texto" aria-label="Borrar texto" id="clear"><i data-icon="trash"></i></button>
+          </div>
+        </div>
+        <div class="text-box" id="textBox">
+          <textarea id="text" aria-label="Tu texto" spellcheck="true" placeholder="Escribe o pega aquí tus apuntes…" maxlength="120000">El sistema solar
+
+El sistema solar está formado por el Sol y todos los cuerpos que giran a su alrededor, como planetas, lunas, asteroides y cometas.
+
+Los ocho planetas se dividen en dos grupos:
+
+• Rocosos: Mercurio, Venus, Tierra y Marte.
+• Gigantes: Júpiter, Saturno, Urano y Neptuno.
+
+La luz del Sol tarda unos ocho minutos en llegar a la Tierra.</textarea>
+          <div class="row counts"><span id="stats"></span><button id="expandText" aria-label="Ampliar editor" title="Ampliar editor"><i data-icon="expand"></i></button></div>
+        </div>
+      </section>
+      <section>
+        <div class="row heading"><h2>Estilo de letra</h2><button id="reset" class="quiet" title="Restablecer ajustes" aria-label="Restablecer ajustes"><i data-icon="reset"></i></button></div>
+        <div class="styles" role="group" aria-label="Estilo de letra">
+          <button data-font="Caveat" aria-pressed="true">Natural</button>
+          <button data-font="PatrickHand" aria-pressed="false">Redonda</button>
+          <button data-font="Kalam" aria-pressed="false">Suelta</button>
+        </div>
+        <button id="custom" class="upload"><i data-icon="upload"></i><span>Usar mi propia letra</span></button>
+        <div class="row field">
+          <span id="inkLabel">Tinta</span>
+          <div id="ink" role="group" aria-labelledby="inkLabel">
+            <button data-color="#214ab2" aria-label="Azul" title="Azul" aria-pressed="true"></button>
+            <button data-color="#22252e" aria-label="Negra" title="Negra" aria-pressed="false"></button>
+            <button data-color="#cf3e50" aria-label="Roja" title="Roja" aria-pressed="false"></button>
+            <button data-color="#198168" aria-label="Verde" title="Verde" aria-pressed="false"></button>
+            <button data-color="#8652bc" aria-label="Morada" title="Morada" aria-pressed="false"></button>
+            <label class="spectrum" title="Color personalizado"><input id="color" type="color" aria-label="Color personalizado" value="#214ab2"></label>
+          </div>
+        </div>
+        <label class="field slider" for="size">Tamaño<input type="range" id="size" min="14" max="34" value="24"><output for="size"></output></label>
+        <label class="field slider" for="variation">Variación<input type="range" id="variation" min="0" max="100" value="45"><output for="variation"></output></label>
+      </section>
+      <section>
+        <div class="row heading"><h2>Papel</h2></div>
+        <div class="patterns" role="group" aria-label="Tipo de papel">
+          <button data-paper="lined" aria-pressed="true"><span></span>Rayado</button>
+          <button data-paper="grid" aria-pressed="false"><span></span>Cuadro</button>
+          <button data-paper="blank" aria-pressed="false"><span></span>Liso</button>
+          <button data-paper="dots" aria-pressed="false"><span></span>Puntos</button>
+        </div>
+        <details>
+          <summary><i data-icon="tune"></i>Más ajustes<i data-icon="down"></i></summary>
+          <label class="field slider" for="spacing">Interlineado<input id="spacing" type="range" min="90" max="155" value="110" step="5"><output for="spacing"></output></label>
+          <label class="field option">Margen rojo<input type="checkbox" id="margin" checked></label>
+          <label class="field option">Primera línea como título<input type="checkbox" id="heading" checked></label>
+          <label class="field option">Resaltar título<input type="checkbox" id="highlight" checked></label>
+          <label class="field option">Dibujo de Saturno<input type="checkbox" id="doodle" checked></label>
+          <label class="field option">Numerar páginas<input type="checkbox" id="numbered"></label>
+        </details>
+      </section>
+      <p class="privacy"><i data-icon="lock"></i>Tu texto y tus fotos se quedan en este dispositivo.</p>
+    </aside>
+    <section class="workspace" aria-label="Vista previa">
+      <div class="workspace-top row">
+        <h2><i data-icon="eye"></i>Vista previa</h2>
+        <div class="actions small">
+          <div class="format"><i data-icon="file"></i><select id="format" aria-label="Formato de página"><option value="a4">A4</option><option value="letter">Carta</option></select><i data-icon="down"></i></div>
+          <span class="sep"></span>
+          <button id="fullscreen" title="Ampliar vista previa" aria-label="Ampliar vista previa"><i data-icon="expand"></i></button>
+        </div>
+      </div>
+      <div id="scroller" tabindex="0" aria-label="Hoja manuscrita">
+        <div class="desk">
+          <div class="sheet"><canvas id="paper" aria-label="Vista de la página manuscrita"></canvas><div class="tape"></div></div>
+        </div>
+      </div>
+      <nav class="toolbar" aria-label="Controles de vista previa">
+        <button id="prev" title="Página anterior" aria-label="Página anterior"><i data-icon="left"></i></button>
+        <span id="pages" aria-live="polite"></span>
+        <button id="next" title="Página siguiente" aria-label="Página siguiente"><i data-icon="right"></i></button>
+        <span class="sep"></span>
+        <button id="minus" title="Alejar" aria-label="Alejar"><i data-icon="minus"></i></button>
+        <button id="zoom" title="Restablecer zoom">100%</button>
+        <button id="plus" title="Acercar" aria-label="Acercar"><i data-icon="plus"></i></button>
+        <span class="sep"></span>
+        <button id="shuffle" title="Variar los trazos" aria-label="Variar los trazos"><i data-icon="shuffle"></i></button>
+      </nav>
+    </section>
+  </main>
+  <dialog id="instructions" aria-labelledby="helpTitle">
+    <div class="row heading"><h2 id="helpTitle">Cómo funciona Trazo</h2><button data-close aria-label="Cerrar"><i data-icon="close"></i></button></div>
+    <ol>
+      <li><strong>Escribe o pega tu texto.</strong> El primer renglón corto queda como título. Puedes cambiarlo en «Más ajustes».</li>
+      <li><strong>Elige tu letra.</strong> Prueba un estilo o añade una foto de tus apuntes en «Usar mi propia letra». Para copiar cada trazo, indica qué dice la foto.</li>
+      <li><strong>Personaliza la hoja.</strong> Ajusta el papel, la tinta y la variación. El botón de flechas cruzadas genera otra versión de los trazos.</li>
+      <li><strong>Descarga el PDF.</strong> Trazo distribuye el texto en páginas y las incluye todas. La cinta de la vista previa queda fuera del PDF.</li>
+    </ol>
+    <p class="note">El borrador se guarda en este navegador. Las fotos originales se descartan y solo se guardan los trazos que apliques. Puedes borrarlos desde «Mi letra».</p>
+    <button class="primary wide" data-close>Entendido</button>
+  </dialog>
+  <dialog id="samples" aria-labelledby="photoTitle">
+    <div class="row heading"><h2 id="photoTitle">Mi letra</h2><button data-close aria-label="Cerrar"><i data-icon="close"></i></button></div>
+    <p class="intro">Usa una foto de tus apuntes o escribe el abecedario en papel blanco. Toma la foto de frente, con buena luz y sin sombras.</p>
+    <div class="drop" id="drop">
+      <i data-icon="image"></i><strong>Sube una foto de tu letra</strong>
+      <span>Arrastra una imagen o elige un archivo</span>
+      <button class="primary" id="choose">Elegir foto</button>
+    </div>
+    <input type="file" id="photo" accept="image/*" hidden>
+    <div id="photoEditor" hidden>
+      <div id="samplePreview"><canvas id="scan"></canvas></div>
+      <div class="row photoTools"><button id="replace" class="link">Cambiar foto</button><button id="rotate"><i data-icon="reset"></i>Girar</button></div>
+      <label class="field slider">Contraste<input type="range" id="threshold" min="12" max="125" value="47"><output for="threshold"></output></label>
+      <div id="detected" role="status"></div>
+      <label class="bold" for="transcript">¿Qué dice la foto?</label>
+      <p class="hint">Copia el texto con los mismos saltos de línea para extraer tus letras. Si lo dejas vacío se imitará solo el estilo.</p>
+      <textarea id="transcript" spellcheck="false" placeholder="Una línea por cada renglón de la foto…" maxlength="3000"></textarea>
+      <button class="link" id="alphabet">Usar el abecedario en minúsculas con ñ</button>
+      <div id="review" hidden>
+        <p id="reviewText"></p><div id="glyphs"></div>
+      </div>
+    </div>
+    <p id="photoError" role="alert"></p>
+    <div id="saved" class="row" hidden><span></span><button class="link" id="forget">Borrar muestras</button></div>
+    <p class="note" id="sampleTip">Para un mejor resultado, usa letra de molde, separa los renglones y recorta la foto al área escrita. Las letras que falten usarán el estilo base.</p>
+    <div class="row foot"><button data-close>Cancelar</button><button id="apply" class="primary" disabled>Usar mi letra</button></div>
+  </dialog>
+  <dialog id="working" aria-labelledby="progressText"><h2 id="progressText"></h2><progress></progress><button id="cancelExport">Cancelar</button></dialog>
+  <div role="status" id="toast" hidden><span></span><button id="undo" hidden>Deshacer</button></div>
+</body>
+</html>
