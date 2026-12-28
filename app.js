@@ -241,5 +241,8 @@ async function start(){
   }});
   if(!sample)options.useCustom=false;
   initialized=true;sync();render();
+  const params=new URLSearchParams(location.search);
+  if(params.has('plantilla') || params.has('dibujar'))$('custom').click();
+  if(params.has('dibujar'))$('padMode').click();
 }
 start();

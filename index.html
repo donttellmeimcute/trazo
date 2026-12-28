@@ -7,10 +7,13 @@
   <meta name="description" content="Pasa texto a letra manuscrita, añade muestras de tus apuntes y descarga tu cuaderno en PDF. Todo se procesa en tu navegador.">
   <title>Trazo · De texto a manuscrito</title>
   <link rel="icon" href="trazo.svg">
-  <link rel="stylesheet" href="style.css?v=e25ef7fb43">
+  <link rel="stylesheet" href="style.css?v=f80c8a225e">
   <script defer src="paper.js?v=2a69edbb2f"></script>
-  <script defer src="samples.js?v=e20c0cf258"></script>
-  <script defer src="app.js?v=41bf987b0a"></script>
+  <script defer src="grid-spec.js?v=d824b7e95f"></script>
+  <script defer src="grid.js?v=08f62aaebb"></script>
+  <script defer src="writing-pad.js?v=eecd31a762"></script>
+  <script defer src="samples.js?v=416b857adc"></script>
+  <script defer src="app.js?v=6e8c82e9f4"></script>
 </head>
 <body>
   <header class="topbar">
@@ -118,7 +121,7 @@ La luz del Sol tarda unos ocho minutos en llegar a la Tierra. Al mirar el cielo,
     <div class="row heading"><h2 id="helpTitle">Cómo funciona Trazo</h2><button data-close aria-label="Cerrar"><i data-icon="close"></i></button></div>
     <ol>
       <li><strong>Escribe o pega tu texto.</strong> El primer renglón corto queda como título. Puedes cambiarlo en «Más ajustes».</li>
-      <li><strong>Elige tu letra.</strong> Prueba un estilo o añade una foto de tus apuntes en «Usar mi propia letra». Para copiar cada trazo, indica qué dice la foto.</li>
+      <li><strong>Elige tu letra.</strong> Abre «Usar mi propia letra». Descarga la plantilla y sube una foto de las casillas o dibuja en pantalla. «Foto libre» acepta apuntes que ya tengas.</li>
       <li><strong>Personaliza la hoja.</strong> Ajusta el papel, la tinta y la variación. El botón de flechas cruzadas genera otra versión de los trazos.</li>
       <li><strong>Descarga el PDF.</strong> Trazo distribuye el texto en páginas y las incluye todas. La cinta de la vista previa queda fuera del PDF.</li>
     </ol>
@@ -127,7 +130,51 @@ La luz del Sol tarda unos ocho minutos en llegar a la Tierra. Al mirar el cielo,
   </dialog>
   <dialog id="samples" aria-labelledby="photoTitle">
     <div class="row heading"><h2 id="photoTitle">Mi letra</h2><button data-close aria-label="Cerrar"><i data-icon="close"></i></button></div>
-    <p class="intro">Usa una foto de tus apuntes o copia el modelo en papel blanco. Toma la foto de frente, con buena luz y sin sombras.</p>
+    <div class="sample-modes" role="group" aria-label="Método de captura">
+      <button id="gridMode" aria-pressed="true">Plantilla</button>
+      <button id="padMode" aria-pressed="false">Dibujar</button>
+      <button id="notesMode" aria-pressed="false">Foto libre</button>
+    </div>
+    <div id="gridIntro">
+      <div class="sheet-intro">
+        <svg viewBox="0 0 78 96" aria-hidden="true">
+          <rect x="2" y="2" width="74" height="92" rx="5" fill="white" stroke="#c1d0ee"/>
+          <path d="M11 17h56v65H11zM29.67 17v65M48.33 17v65M11 38.7h56M11 60.4h56" fill="none" stroke="#c1d0ee"/>
+          <path d="M12 20h54M12 42h54M12 63h54" fill="none" stroke="#e9effe" stroke-width="4.5"/>
+          <path d="M7 9h4v4H7z" stroke="#34394d" fill="none" stroke-width="1.5"/>
+          <path d="M66 8h5v5h-5zM7 86h5v5H7zM66 86h5v5h-5z" fill="#34394d"/>
+          <g font-family="Caveat" font-size="17" fill="#294ac0" text-anchor="middle"><text x="20" y="35">a</text><text x="39" y="35">b</text><text x="58" y="35">c</text><text x="20" y="56">d</text></g>
+        </svg>
+        <div>
+          <h3>Una casilla por carácter</h3>
+          <p>Descarga la plantilla de 90 casillas para imprimir o escribir sobre el PDF.</p>
+          <div class="sheet-links">
+            <a href="plantilla-carta.pdf" download aria-label="Descargar plantilla en PDF tamaño Carta"><i data-icon="download"></i>Carta</a>
+            <a href="plantilla-a4.pdf" download aria-label="Descargar plantilla en PDF tamaño A4"><i data-icon="download"></i>A4</a>
+          </div>
+        </div>
+      </div>
+      <p class="intro">Escribe en negro o azul debajo de cada letra. Puedes dejar casillas vacías. Incluye las cuatro marcas negras en la foto.</p>
+    </div>
+    <div id="padEditor" hidden>
+      <div class="row pad-nav">
+        <button id="padBack" aria-label="Carácter anterior"><i data-icon="left"></i></button>
+        <label>Escribe <select id="padSelect" aria-label="Carácter que vas a dibujar"></select></label>
+        <button id="padNext">Siguiente<i data-icon="right"></i></button>
+      </div>
+      <div class="writing-area">
+        <canvas id="penPad" width="600" height="360" aria-label="Dibuja la letra con el dedo, un lápiz o el ratón"></canvas>
+      </div>
+      <div class="row pad-tools">
+        <span id="padCount" role="status"></span>
+        <button id="padUndo"><i data-icon="reset"></i>Deshacer</button>
+        <button id="padClear"><i data-icon="trash"></i>Borrar</button>
+      </div>
+      <p class="hint">Escribe con el dedo o con el ratón. Usa «Siguiente» para avanzar o toca una casilla para corregirla.</p>
+      <div id="padCells" role="group" aria-label="Casillas de escritura"></div>
+    </div>
+    <div id="freeIntro" hidden>
+    <p class="intro">Sube un recorte de tus apuntes o copia el modelo en papel blanco. Usa buena luz y separa los renglones.</p>
     <details id="modelGuide">
       <summary><i data-icon="file"></i>Ver modelo de escritura<i data-icon="down"></i></summary>
       <p class="hint">Copia los cuatro renglones sin unir las letras. Sube la foto y pulsa «Modelo completo» para identificar cada trazo.</p>
@@ -136,17 +183,23 @@ A B C D E F G H I J K L M N Ñ O P Q R S T U V W X Y Z
 á é í ó ú ü Á É Í Ó Ú Ü
 0 1 2 3 4 5 6 7 8 9</pre>
     </details>
+    </div>
     <div class="drop" id="drop">
-      <i data-icon="image"></i><strong>Sube una foto de tu letra</strong>
-      <span>Arrastra una imagen o elige un archivo</span>
-      <button class="primary" id="choose">Elegir foto</button>
+      <i data-icon="image"></i><strong id="uploadTitle">Sube tu plantilla</strong>
+      <span>Usa una foto o captura en JPG o PNG</span>
+      <button class="primary" id="choose">Subir foto</button>
     </div>
     <input type="file" id="photo" accept="image/*" hidden>
     <div id="photoEditor" hidden>
+      <div id="manualGuide" hidden>
+        <p id="cornerHint" role="status"></p>
+        <button id="cornerUndo" class="link">Deshacer punto</button>
+      </div>
       <div id="samplePreview"><canvas id="scan"></canvas></div>
-      <div class="row photoTools"><button id="replace" class="link">Cambiar foto</button><button id="rotate"><i data-icon="reset"></i>Girar</button></div>
-      <label class="field slider">Contraste<input type="range" id="threshold" min="12" max="125" value="47"><output for="threshold"></output></label>
+      <div class="row photoTools"><button id="replace" class="link">Cambiar foto</button><button id="adjust" class="link">Alinear</button><button id="rotate"><i data-icon="reset"></i>Girar</button></div>
+      <label class="field slider" id="contrastControl">Contraste<input type="range" id="threshold" min="12" max="125" value="47"><output for="threshold"></output></label>
       <div id="detected" role="status"></div>
+      <div id="noteFields" hidden>
       <label class="bold" for="transcript">¿Qué dice la foto?</label>
       <p class="hint">Copia el texto con los mismos saltos de línea para extraer tus letras. Si lo dejas vacío se imitará solo el estilo.</p>
       <textarea id="transcript" spellcheck="false" placeholder="Una línea por cada renglón de la foto…" maxlength="3000"></textarea>
@@ -154,13 +207,14 @@ A B C D E F G H I J K L M N Ñ O P Q R S T U V W X Y Z
         <button class="link" id="useModel">Modelo completo</button>
         <button class="link" id="alphabet">Solo minúsculas con ñ</button>
       </div>
+      </div>
       <div id="review" hidden>
         <p id="reviewText"></p><div id="glyphs"></div>
       </div>
     </div>
     <p id="photoError" role="alert"></p>
     <div id="saved" class="row" hidden><span></span><button class="link" id="forget">Borrar muestras</button></div>
-    <p class="note" id="sampleTip">Para un mejor resultado, usa letra de molde, separa los renglones y recorta la foto al área escrita. Las letras que falten usarán el estilo base.</p>
+    <p class="note" id="sampleTip">Las casillas vacías conservan tus muestras anteriores o usan la letra base.</p>
     <div class="row foot"><button data-close>Cancelar</button><button id="apply" class="primary" disabled>Usar mi letra</button></div>
   </dialog>
   <dialog id="working" aria-labelledby="progressText"><h2 id="progressText"></h2><progress></progress><button id="cancelExport">Cancelar</button></dialog>

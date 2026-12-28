@@ -240,10 +240,17 @@ const Samples = (() => {
         const canvas=surface(Math.max(1,Math.round(width*scale)),Math.max(1,Math.round(height*scale)));
         canvas.getContext('2d').drawImage(original,0,0,canvas.width,canvas.height);
         original.width=0;
-        const below=/[gjpqy,;]/.test(char)?.22:0;
-        const above=/[.,]/.test(char)?.12:/[-–—]/.test(char)?.29:/[a-z]/.test(char)&&!/[bdfhijklt]/.test(char)?.435:.69;
-        const extent=/[-–—]/.test(char)?.065:above+below;
-        const maxWidth=/[mwMW]/.test(char)?.98:.79;
+        let above=/[a-z]/.test(char) && !/[bdfhijklt]/.test(char) ? .435 : .69;
+        let below=/[gjpqy]/.test(char) ? .22 : 0;
+        if(/[ÁÉÍÓÚÜÑ]/.test(char))above=.82;
+        if(/[.,]/.test(char))above=.12;
+        if(/[:;]/.test(char))above=.44;
+        if(/[,;]/.test(char))below=.1;
+        if(/[¿¡]/.test(char)){above=.46;below=.21}
+        if(/[+]/.test(char))above=.49;
+        if(/[-–—]/.test(char))above=.29;
+        const extent=/[-–—]/.test(char) ? .065 : char==='+' ? .4 : above+below;
+        const maxWidth=/[mwMW]/.test(char) ? .98 : .79;
         glyphs.push({char,above,height:extent,width:clamp(extent*width/height,.08,maxWidth),canvas,x1,x2,top,bottom});
         if(glyphs.length>=500)return glyphs;
       }
@@ -278,6 +285,13 @@ const Samples = (() => {
   async function setup({$,slider,toast,apply,demoMode}) {
     const dlg=$('samples'),canvas=$('scan'),drop=$('drop'),source=$('photo'),transcript=$('transcript');
     let saved=demoMode?null:await restore(),image=null,angle=0,analysis,scores,selected=[],timer=0,session=0,confirmDelete=false;
+    let mode='grid',raw=null,rectified=null,manual=false,marks=[];
+    const baseProfile={font:'PatrickHand',slant:0,width:1,weight:0};
+    const pad=WritingPad.create($,count=>{
+      if(mode!=='pad')return;
+      $('apply').textContent=count ? 'Aplicar letras' : 'Usar mi letra';
+      $('apply').disabled=!count && !saved;
+    });
     const template=$('modelText').textContent.replace(/ /g,'').trim();
     const guide=template.split('\n').map(line=>{
       const row=document.createElement('span');
@@ -301,13 +315,33 @@ const Samples = (() => {
     }
     function clean(){
       clearTimeout(timer);session++;
-      image=null;analysis=null;scores=null;selected=[];
+      image=null;analysis=null;scores=null;selected=[];raw=null;rectified=null;
+      marks=[];manual=false;pad.reset();
       canvas.width=canvas.height=0;
       transcript.value='';source.value='';$('glyphs').replaceChildren();$('modelGuide').open=false;
       $('photoEditor').hidden=true;drop.hidden=false;
       $('threshold').value=47;report('');status();
     }
-    $('custom').onclick=()=>{clean();dlg.showModal()};
+    function switchMode(next){
+      clearTimeout(timer);
+      mode=next;session++;report('');status();
+      for(const key of ['grid','pad','notes'])$(key+'Mode').setAttribute('aria-pressed',String(mode===key));
+      $('gridIntro').hidden=mode!=='grid' || !!image;
+      $('freeIntro').hidden=mode!=='notes';
+      $('padEditor').hidden=mode!=='pad';
+      $('photoEditor').hidden=!image || mode==='pad';
+      $('noteFields').hidden=mode!=='notes';
+      $('uploadTitle').textContent=mode==='grid'?'Sube tu plantilla':'Sube una foto de tu letra';
+      $('sampleTip').textContent=mode==='notes'?
+        'Usa letra de molde y recorta la imagen al área escrita. Las letras que falten usarán el estilo base.':
+        'Las casillas vacías conservan tus muestras anteriores o usan la letra base.';
+      drop.hidden=!!image || mode==='pad';
+      if(mode==='pad')pad.update();
+      else if(image)processImage();
+      dlg.scrollTop=0;
+    }
+    for(const key of ['grid','pad','notes'])$(key+'Mode').onclick=()=>switchMode(key);
+    $('custom').onclick=()=>{clean();switchMode('grid');dlg.showModal()};
     dlg.onclose=clean;
     $('choose').onclick=$('replace').onclick=()=>source.click();
     source.onchange=()=>load(source.files[0]);
@@ -316,7 +350,7 @@ const Samples = (() => {
     drop.ondrop=e=>{e.preventDefault();drop.classList.remove('hover');load(e.dataTransfer.files[0])};
     dlg.onpaste=e=>{
       const file=e.clipboardData.files[0];
-      if(file?.type.startsWith('image/')){e.preventDefault();load(file)}
+      if(mode!=='pad' && file?.type.startsWith('image/')){e.preventDefault();load(file)}
     };
     async function load(file){
       if(!file)return;
@@ -330,23 +364,90 @@ const Samples = (() => {
         if(id!==session)return;
         if(photo.width<16 || photo.height<16)throw Error();
         image=photo;angle=0;transcript.value='';
-        $('photoEditor').hidden=false;drop.hidden=true;
-        processImage();
+        switchMode(mode);
       }catch(e){
-        if(id===session){clean();report('No se pudo leer la imagen. Prueba con un JPG o PNG más grande.')}
+        if(id===session || image?.src===url){clean();switchMode(mode);report('No se pudo leer la imagen. Prueba con un JPG o PNG más grande.')}
       }finally{URL.revokeObjectURL(url);source.value=''}
+    }
+    function showAlignment(on){
+      manual=on;
+      $('manualGuide').hidden=!on;
+      $('samplePreview').classList.toggle('manual',on);
+      $('contrastControl').hidden=on;
+      $('adjust').hidden=mode!=='grid' || on;
+      $('samplePreview').scrollTop=0;
     }
     function processImage(){
       clearTimeout(timer);
-      const raw=prepare(image,angle);
-      const aligned=deskew(raw,contrast(raw));
+      showAlignment(false);
+      raw=prepare(image,angle);
+      rectified=null;
+      const contrasts=contrast(raw);
+      if(mode==='grid'){
+        const corners=GridReader.locate(raw,contrasts);
+        if(corners)readGrid(corners);
+        else manualAlignment(true);
+        return;
+      }
+      const aligned=deskew(raw,contrasts);
       canvas.width=aligned.canvas.width;canvas.height=aligned.canvas.height;
-      scores=aligned.scores;raw.width=0;aligned.canvas.width=0;
+      scores=aligned.scores;
+      raw=null;rescan();
+    }
+    function readGrid(points){
+      showAlignment(false);
+      rectified=GridReader.rectify(raw,points);
+      scores=contrast(rectified);
+      canvas.width=rectified.width;canvas.height=rectified.height;
       rescan();
     }
+    function manualAlignment(failed){
+      clearTimeout(timer);
+      showAlignment(true);
+      analysis=null;marks=[];selected=[];report('');
+      $('review').hidden=true;$('apply').disabled=true;
+      $('detected').textContent=failed?
+        'No encontré las cuatro marcas. Señala sus centros o cambia a «Foto libre» si son apuntes.':
+        'Marca el centro de cada cuadrado en sentido horario, empezando por el hueco.';
+      canvas.width=raw.width;canvas.height=raw.height;
+      paintMarks();
+    }
+    function paintMarks(){
+      const ctx=canvas.getContext('2d');
+      ctx.drawImage(raw,0,0);
+      const radius=Math.max(6,canvas.width*.018);
+      for(const [i,p] of marks.entries()){
+        ctx.fillStyle='#2245d1';ctx.strokeStyle='white';ctx.lineWidth=radius*.15;
+        ctx.beginPath();ctx.arc(p.x,p.y,radius,0,2*Math.PI);ctx.fill();ctx.stroke();
+        ctx.fillStyle='white';ctx.textAlign='center';ctx.font='bold '+radius*1.3+'px sans-serif';
+        ctx.fillText(i+1,p.x,p.y+radius*.47);
+      }
+      $('cornerHint').textContent=['1 · Toca el centro de la marca hueca.','2 · Marca superior derecha.',
+        '3 · Marca inferior derecha.','4 · Marca inferior izquierda.'][marks.length];
+      $('cornerUndo').disabled=!marks.length;
+    }
+    canvas.onclick=event=>{
+      if(!manual)return;
+      const box=canvas.getBoundingClientRect();
+      marks.push({x:(event.clientX-box.left)*canvas.width/box.width,
+                  y:(event.clientY-box.top)*canvas.height/box.height});
+      if(marks.length===4){
+        if(GridReader.valid(marks)){readGrid(marks);return}
+        marks=[];report('Repite las cuatro marcas en sentido horario. Empieza por el cuadrado hueco.');
+      }
+      paintMarks();
+    };
+    $('cornerUndo').onclick=()=>{marks.pop();paintMarks()};
+    $('adjust').onclick=()=>manualAlignment(false);
     function rescan(){
+      $('threshold').min=mode==='grid'?35:12;
       slider('threshold','');
-      analysis=analyze(scores,canvas.width,canvas.height,+$('threshold').value);
+      if(mode==='grid'){
+        const tile=GridReader.cells(scores,+$('threshold').value);
+        analysis={...tile,profile:baseProfile};
+      }else{
+        analysis=analyze(scores,canvas.width,canvas.height,+$('threshold').value);
+      }
       review();
     }
     $('threshold').oninput=()=>{slider('threshold','');delay(rescan)};
@@ -360,7 +461,17 @@ const Samples = (() => {
     transcript.oninput=()=>delay(review);
     function paint(){
       const {mask,w,h,lines}=analysis;
-      const ctx=canvas.getContext('2d'),view=ctx.createImageData(w,h);
+      const ctx=canvas.getContext('2d');
+      if(mode==='grid'){
+        ctx.drawImage(rectified,0,0);
+        ctx.lineWidth=2;
+        for(const g of selected){
+          ctx.strokeStyle=g.skip?'#b8384d':'#198168';
+          ctx.strokeRect(g.x1-3,g.top-3,g.x2-g.x1+6,g.bottom-g.top+6);
+        }
+        return;
+      }
+      const view=ctx.createImageData(w,h);
       for(let i=0;i<mask.length;i++){
         const p=i*4;
         view.data[p]=255-mask[i]*.89;view.data[p+1]=255-mask[i]*.78;
@@ -376,7 +487,8 @@ const Samples = (() => {
     }
     function refreshCount(){
       const n=selected.filter(s=>!s.skip).length;
-      $('reviewText').textContent=n+' muestras seleccionadas. Toca las que quieras descartar. Se guardan hasta seis por carácter.';
+      $('reviewText').textContent=(n===1?'1 muestra seleccionada. ':n+' muestras seleccionadas. ')+
+        'Toca las que quieras descartar.';
       $('apply').disabled=n===0;
       $('apply').textContent=saved?'Añadir muestras':'Aplicar letras';
     }
@@ -386,12 +498,20 @@ const Samples = (() => {
       $('detected').textContent=lines.length===1?'1 renglón detectado':lines.length+' renglones detectados';
       $('review').hidden=true;$('apply').disabled=true;
       const labels=transcript.value.split('\n').map(t=>t.trim()).filter(Boolean);
-      if(!lines.length||pixels<40)report('No se distinguen trazos. Baja el contraste o recorta la foto para dejar solo el texto.');
+      if(mode==='grid'){
+        $('detected').textContent=lines.length+' de '+GridReader.total+' casillas con tinta';
+        if(!lines.length)report('La plantilla está vacía o la tinta es muy clara. Prueba con una foto más nítida o baja el contraste.');
+        else showSamples(analysis.labels);
+      }
+      else if(!lines.length||pixels<40)report('No se distinguen trazos. Baja el contraste o recorta la foto para dejar solo el texto.');
       else if(!labels.length){
         $('apply').textContent='Usar estilo aproximado';$('apply').disabled=false;
       }else if(labels.length!==lines.length) report('Hay '+labels.length+' líneas de texto y '+lines.length+' en la foto. Ajusta los saltos de línea, el contraste o el recorte.');
       else if(labels.join('').replace(/\s/g,'').length>500)report('Usa una muestra de hasta 500 caracteres por foto.');
-      else{
+      else showSamples(labels);
+      paint();
+    }
+    function showSamples(labels){
         selected=extract(analysis,labels);
         $('review').hidden=false;
         if(!selected.length)report('No se encontraron letras separadas. Prueba una foto más nítida.');
@@ -406,23 +526,27 @@ const Samples = (() => {
           $('glyphs').append(button);
         }
         refreshCount();
-      }
-      paint();
     }
     $('forget').onclick=()=>{
       if(!confirmDelete){confirmDelete=true;$('forget').textContent='Confirmar borrado';return}
       try{if(!demoMode)localStorage.removeItem(storageKey)}catch{report('No se pudo borrar el almacenamiento local.');return}
       saved=null;apply(null);status();
-      if(analysis)review();
+      if(mode==='pad')pad.update();
+      else if(analysis)review();
     };
     $('apply').onclick=()=>{
-      if(!image){if(saved)apply(saved);dlg.close();return}
+      if(mode==='pad')selected=pad.collect(extract);
+      if((mode==='pad' && !selected.length) || (mode!=='pad' && !image)){
+        if(saved)apply(saved);
+        dlg.close();return;
+      }
       const glyphs={...(saved?.glyphs||{})};
       for(const g of selected){
         if(g.skip)continue;
         glyphs[g.char]=[...(glyphs[g.char]||[]),g].slice(-6);
       }
-      saved={...analysis.profile,glyphs};
+      const profile=mode==='pad' ? baseProfile : analysis.profile;
+      saved={...profile,glyphs};
       const count=Object.keys(glyphs).length;
       let message=selected.length?'Mi letra · '+count+' caracteres disponibles':'Estilo aproximado aplicado';
       try{if(!demoMode)persist(saved)}catch{message='Letra aplicada solo durante esta sesión. Almacenamiento lleno o bloqueado.'}
